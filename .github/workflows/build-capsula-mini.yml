@@ -1,0 +1,69 @@
+
+name: Build Capsula Mini
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+
+    env:
+      VERSION: 1.0.1-dev
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: a0d71c2
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.6"
+
+      - name: Build ARM64 core
+        run: make core LIBC=gnu PROFILE=release
+
+      - name: Build applications
+        run: make apps LIBC=gnu PROFILE=release
+
+      - name: Package core
+        run: |
+          sh tools/release.sh core \
+            --libc gnu \
+            --platform amlogic-stock \
+            --out dist \
+            --version "$VERSION"
+
+      - name: Package applications
+        run: |
+          sh tools/release.sh apps \
+            --libc gnu \
+            --platform amlogic-stock \
+            --out dist \
+            --version "$VERSION" \
+            --core "$VERSION"
+
+      - name: Verify boot scripts
+        run: |
+          set -euo pipefail
+          bundle=dist/amlogic-stock__deploy-bundle.tar.gz
+          tar -tzf "$bundle" > bundle-files.txt
+          grep -E '(^|/)boot/S99capsulad.sh$' bundle-files.txt
+          grep -E '(^|/)boot/S99sysmon.sh$' bundle-files.txt
+
+      - name: Generate checksums
+        run: sh tools/release.sh checksums --out dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: capsula-mini-amlogic-stock
+          path: dist/
+          retention-days: 7
